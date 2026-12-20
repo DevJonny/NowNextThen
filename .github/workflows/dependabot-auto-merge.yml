@@ -1,0 +1,112 @@
+name: Dependabot Auto-Merge
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Approve and squash-merge safe Dependabot PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const headSha = context.payload.workflow_run.head_sha;
+
+            const { data: prs } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: 'open',
+              base: 'main',
+              per_page: 100,
+            });
+
+            const pr = prs.find(
+              (p) =>
+                p.head.sha === headSha &&
+                p.user?.login === 'dependabot[bot]' &&
+                !p.draft
+            );
+
+            if (!pr) {
+              core.info(`No open non-draft Dependabot PR found for SHA ${headSha}.`);
+              return;
+            }
+
+            const { data: commits } = await github.rest.pulls.listCommits({
+              owner,
+              repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+
+            if (
+              commits.length === 0 ||
+              commits.some((c) => c.author?.login !== 'dependabot[bot]')
+            ) {
+              core.info(`PR #${pr.number} contains non-Dependabot commits; skipping auto-merge.`);
+              return;
+            }
+
+            const updateTypes = [];
+            for (const c of commits) {
+              const matches = c.commit.message.matchAll(/^\s*update-type:\s*(\S+)\s*$/gm);
+              for (const m of matches) {
+                updateTypes.push(m[1]);
+              }
+            }
+
+            const allowedTypes = new Set([
+              'version-update:semver-patch',
+              'version-update:semver-minor',
+            ]);
+
+            if (updateTypes.length === 0) {
+              core.info(`PR #${pr.number} has no Dependabot update-type metadata; skipping auto-merge.`);
+              return;
+            }
+
+            const disallowed = updateTypes.filter((t) => !allowedTypes.has(t));
+            if (disallowed.length > 0) {
+              core.info(
+                `PR #${pr.number} includes non-minor/patch update types (${disallowed.join(', ')}); leaving for manual review.`
+              );
+              return;
+            }
+
+            core.info(
+              `PR #${pr.number} passed CI with safe update types (${updateTypes.join(', ')}); approving and merging.`
+            );
+
+            try {
+              await github.rest.pulls.createReview({
+                owner,
+                repo,
+                pull_number: pr.number,
+                event: 'APPROVE',
+                body: 'Auto-approved: CI passed for minor/patch Dependabot update.',
+              });
+            } catch (err) {
+              core.warning(`Could not submit approval review: ${err.message}`);
+            }
+
+            await github.rest.pulls.merge({
+              owner,
+              repo,
+              pull_number: pr.number,
+              sha: headSha,
+              merge_method: 'squash',
+            });
+
+            core.info(`Successfully squash-merged PR #${pr.number}.`);
