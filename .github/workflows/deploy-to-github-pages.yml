@@ -30,7 +30,7 @@ jobs:
       #   run: pwsh tests/NowThenNext.Tests.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
       #
       # - name: Run E2E tests
-      #   run: dotnet test tests/NowThenNext.Tests.E2E/NowThenNext.Tests.E2E.csproj --no-build
+      #   run: dotnet test --project tests/NowThenNext.Tests.E2E/NowThenNext.Tests.E2E.csproj --no-build
 
       - name: Publish
         run: dotnet publish src/NowThenNext/NowThenNext.csproj -c Release -o release --nologo

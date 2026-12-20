@@ -28,4 +28,4 @@ jobs:
         run: dotnet build NowThenNext.sln --no-restore
 
       - name: Run unit tests
-        run: dotnet test tests/NowThenNext.Tests.Unit/NowThenNext.Tests.Unit.csproj --no-build
+        run: dotnet test --project tests/NowThenNext.Tests.Unit/NowThenNext.Tests.Unit.csproj --no-build
